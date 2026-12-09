@@ -100,6 +100,7 @@ let tour = null, scene = null;                 // scene = { def, tiles: Map }
 const view = { h: 0, v: 0, fov: 90 }, vel = { h: 0, v: 0 };
 let fovTarget = 90, dirty = true, W = 1, H = 1, dpr = 1;
 let autorotate = false, lastTouch = 0, frameNo = 0, activeLoads = 0;
+let aim = null;                                // { h, v }: the view is turning by itself towards a point
 const uploadQueue = [];
 let cam = null;                                // per-frame camera basis
 
@@ -251,11 +252,13 @@ function buildSpots() {
   spots = [];
   const k = (W < 720 || H < 520) ? 0.72 : 1;
   for (const hs of scene.def.hotspots) {
-    const target = hs.goto && tour.scenes.find((s) => s.id === hs.goto);
-    const text = target ? target.title : hs.text;          // a point that leads to a panorama carries that panorama's name
+    const far = hs.tour !== undefined;                     // a point that leads into another tour of this viewer
+    const target = !far && hs.goto && tour.scenes.find((s) => s.id === hs.goto);
+    // a point that leads to a panorama carries that panorama's name, unless the tour file gives it its own (label)
+    const text = hs.label || (target ? target.title : hs.text);
     if (!text && !hs.icon) continue;
     const el = document.createElement('div');
-    el.className = 'spot' + (hs.goto || hs.image ? ' link' : '');
+    el.className = 'spot' + (hs.goto || hs.image || far ? ' link' : '');
     const line = Math.round(hs.line * k);
     let inner = '<div class="stem" style="height:' + line + 'px"></div><div class="dot"></div>';
     if (hs.icon) {
@@ -273,7 +276,19 @@ function buildSpots() {
     hit.addEventListener('pointerenter', () => el.classList.add('front'));
     hit.addEventListener('pointerleave', () => el.classList.remove('front'));
     spotsEl.appendChild(el);
-    spots.push({ hs, el, d: dirOf(hs.ath, hs.atv), shown: true });
+    // a pinned point (the project's own logo) is never lost: while its logo is outside the picture a small copy waits at
+    // the edge of the screen on the side it lies, with an arrow towards it, and takes the same click
+    let dock = null;
+    if (hs.pin && hs.icon && !PREVIEW) {
+      dock = document.createElement('div');
+      dock.className = 'dock';
+      dock.style.display = 'none';
+      dock.innerHTML = '<div class="arrow"></div><img class="icon" draggable="false" alt="" src="' + BASE + hs.icon + '">';
+      dock.querySelector('.icon').dataset.spot = hs.id;
+      if (text) dock.querySelector('.icon').title = text;
+      spotsEl.appendChild(dock);
+    }
+    spots.push({ hs, el, dock, d: dirOf(hs.ath, hs.atv), shown: true, docked: false, rise: hs.icon ? line + Math.round(hs.iconSize * k) / 2 : line });
   }
 }
 function placeSpots() {
@@ -288,13 +303,68 @@ function placeSpots() {
     }
     if (show !== s.shown) { s.el.style.display = show ? '' : 'none'; s.shown = show; }
     if (show) s.el.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px,0)';
+    if (s.dock) placeDock(s, z, x, y - s.rise);
   }
+}
+// the edge copy of a pinned point: (lx, ly) is the middle of its logo when the point is in front of the camera
+let dockBox = { w: 0, h: 0, right: -1, top: 1e9 };
+function placeDock(s, z, lx, ly) {
+  const front = z > 0.05;
+  const seen = front && lx > 30 && lx < W - 30 && ly > 30 && ly < H - 30;
+  if (seen === s.docked) { s.dock.style.display = seen ? 'none' : ''; s.docked = !seen; }
+  if (seen) return;
+  const d = s.d;
+  let vx = front ? lx - W / 2 : d[0] * cam.R[0] + d[1] * cam.R[1] + d[2] * cam.R[2];
+  let vy = front ? ly - H / 2 : -(d[0] * cam.U[0] + d[1] * cam.U[1] + d[2] * cam.U[2]);
+  if (Math.abs(vx) + Math.abs(vy) < 1e-4) vx = 1;                      // exactly behind: to the right
+  const small = W < 720 || H < 520;
+  const mx = small ? 40 : 58, top = small ? 104 : 140, bottom = small ? 84 : 104;   // clear of the buttons above and the tool bar below
+  const t = Math.min((W / 2 - mx) / Math.max(1e-6, Math.abs(vx)), (vy < 0 ? H / 2 - top : H / 2 - bottom) / Math.max(1e-6, Math.abs(vy)));
+  const px = W / 2 + vx * t;
+  let py = H / 2 + vy * t;
+  if (dockBox.w !== W || dockBox.h !== H) {                              // the company logo in the corner: the pointer stays off it
+    const b = document.getElementById('brand'), r = b && getComputedStyle(b).display !== 'none' ? b.getBoundingClientRect() : null;
+    dockBox = { w: W, h: H, right: r ? r.right + 44 : -1, top: r ? r.top - 44 : 1e9 };
+  }
+  if (px < dockBox.right && py > dockBox.top) py = dockBox.top;
+  s.dock.style.transform = 'translate3d(' + px.toFixed(1) + 'px,' + py.toFixed(1) + 'px,0)';
+  s.dock.firstChild.style.transform = 'rotate(' + (Math.atan2(vx, -vy) / DEG).toFixed(1) + 'deg)';
 }
 function spotAction(id) {
   const hs = scene.def.hotspots.find((h) => h.id === id);
   if (!hs) return;
-  if (hs.goto) goScene(hs.goto);
+  if (hs.tour !== undefined) openTour(hs);
+  else if (hs.goto) goScene(hs.goto);
   else if (hs.image) openBox(BASE + hs.image);
+  else if (hs.pin) aim = { h: hs.ath, v: clamp(hs.atv - 18, -90, 90) };   // already in its own photograph: turn to it
+}
+
+/* ------------------------------------------------------------------ from one tour to another */
+// A point may lead into another tour beside this viewer (SKYLINE's map -> THE HARBOUR in Piraeus): the page is opened
+// again on that tour, at the point's panorama, and remembers where it came from (back / backscene) for the way back.
+// A stand-alone page that carries one tour only (scripts/build-tour-site.mjs marks it "alone") follows the point's
+// public address instead.
+function tourUrl(name, sceneId, back, backScene) {
+  const q = new URLSearchParams(location.search);
+  if (name) q.set('tour', name); else q.delete('tour');
+  if (back !== undefined) { q.set('back', back || '-'); q.set('backscene', backScene || ''); } else { q.delete('back'); q.delete('backscene'); }
+  const qs = q.toString();
+  return location.pathname + (qs ? '?' + qs : '') + (sceneId ? '#' + sceneId : '');
+}
+function openTour(hs) {
+  if (tour.alone) { if (hs.href) location.href = hs.href; return; }
+  location.replace(tourUrl(hs.tour, hs.goto, TOUR, scene.def.id));
+}
+const BACK = (QP.get('back') || '').replace(/[^a-z0-9-]/g, ''), BACK_SCENE = (QP.get('backscene') || '').replace(/[^a-zA-Z0-9_-]/g, '');
+function buildBack() {
+  if (!BACK || PREVIEW) return;
+  const name = BACK === '-' ? '' : BACK;
+  const b = document.createElement('button');
+  b.className = 'thumb back';
+  b.textContent = '\u2039';
+  b.addEventListener('click', () => location.replace(tourUrl(name, BACK_SCENE)));
+  strip.insertBefore(b, strip.firstChild);
+  fetch((name ? 'tour-' + name + '/' : 'tour/') + 'tour.json').then((r) => r.json()).then((t) => { b.textContent = '\u2039 ' + (t.short || t.title); resize(); }).catch(() => {});
 }
 
 /* ------------------------------------------------------------------ compass */
@@ -339,7 +409,7 @@ function goScene(id, opts) {
     scene = next;
     view.h = def.view.h; view.v = def.view.v; view.fov = fovTarget = clamp(def.view.fov, fovMin(), def.view.fovmax);
     previewFit();
-    vel.h = vel.v = 0;
+    vel.h = vel.v = 0; aim = null;
     buildSpots();
     markThumb();
     if (!EMBED) { try { history.replaceState(null, '', '#' + def.id); } catch (e) { /* file:// */ } }
@@ -364,6 +434,7 @@ function buildThumbs() {
 }
 function markThumb() {
   for (const b of strip.children) {
+    if (!b.dataset.scene) continue;              // the way back to the tour this one was opened from
     const on = b.dataset.scene === scene.def.id;
     b.classList.toggle('on', on);
     if (on && strip.scrollWidth > strip.clientWidth) strip.scrollTo({ left: b.offsetLeft - strip.clientWidth / 2 + b.offsetWidth / 2 });
@@ -390,6 +461,7 @@ function onDown(e) {
   if (e.target !== cv && !spot) return;
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   lastTouch = performance.now();
+  aim = null;
   if (ptrs.size === 1) {
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false, spot: spot ? spot.dataset.spot : null };
     vel.h = vel.v = 0;
@@ -452,6 +524,7 @@ document.addEventListener('keydown', (e) => {
     else if (EMBED && window.parent !== window) window.parent.postMessage({ type: 'maoz:pano360', action: 'close' }, '*');
     return;
   }
+  aim = null;
   const step = view.fov / 9;
   if (e.key === 'ArrowLeft') view.h -= step; else if (e.key === 'ArrowRight') view.h += step;
   else if (e.key === 'ArrowUp') view.v = clamp(view.v - step, -90, 90); else if (e.key === 'ArrowDown') view.v = clamp(view.v + step, -90, 90);
@@ -466,7 +539,7 @@ $('#bar').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const act = b.dataset.act;
   if (act === 'spots') b.classList.toggle('on', spotsEl.classList.toggle('off'));
-  else if (act === 'home') { view.h = scene.def.view.h; view.v = scene.def.view.v; fovTarget = clamp(scene.def.view.fov, fovMin(), fovMax()); vel.h = vel.v = 0; }
+  else if (act === 'home') { aim = null; view.h = scene.def.view.h; view.v = scene.def.view.v; fovTarget = clamp(scene.def.view.fov, fovMin(), fovMax()); vel.h = vel.v = 0; }
   else if (act === 'zoomin') fovTarget = clamp(fovTarget * 0.75, fovMin(), fovMax());
   else if (act === 'zoomout') fovTarget = clamp(fovTarget / 0.75, fovMin(), fovMax());
   else if (act === 'rotate') { autorotate = !autorotate; b.classList.toggle('on', autorotate); lastTouch = 0; }
@@ -494,6 +567,11 @@ function frame(now) {
     const k = Math.pow(0.9, dt / 16.7); vel.h *= k; vel.v *= k;
     dirty = true;
   }
+  if (aim) {
+    const dh = ((aim.h - view.h + 540) % 360) - 180, dv = aim.v - view.v, e = 1 - Math.pow(0.86, dt / 16.7);
+    if (Math.abs(dh) < 0.05 && Math.abs(dv) < 0.05) aim = null;
+    else { view.h += dh * e; view.v += dv * e; vel.h = vel.v = 0; lastTouch = now; dirty = true; }
+  }
   if (Math.abs(fovTarget - view.fov) > 0.01) { view.fov += (fovTarget - view.fov) * (1 - Math.pow(0.78, dt / 16.7)); dirty = true; }
   if (autorotate && !drag && box.hidden && now - lastTouch > 1000) { view.h += 5 * dt / 1000; dirty = true; }
   if (!dirty) return;
@@ -511,6 +589,7 @@ if (initGL()) {
     tour = t;
     document.title = t.title + ' 360';
     buildThumbs();
+    buildBack();
     resize();
     const want = location.hash.slice(1);
     goScene(tour.scenes.some((s) => s.id === want) ? want : tour.scenes[0].id);
