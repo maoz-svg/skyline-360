@@ -265,7 +265,8 @@ function buildSpots() {
       const s = Math.round(hs.iconSize * k);
       inner += '<img class="icon" draggable="false" alt="" src="' + BASE + hs.icon + '" style="bottom:' + line + 'px;width:' + s + 'px;height:' + s + 'px">';
     } else {
-      inner += '<div class="tag" style="bottom:' + line + 'px"></div>';
+      // shift: the label sits to the side of its stem (scripts/pano360-layout.py), so that two can share a row
+      inner += '<div class="tag" style="bottom:' + line + 'px' + (hs.shift ? ';left:' + Math.round(hs.shift * k) + 'px' : '') + '"></div>';
     }
     el.innerHTML = inner;
     const tag = el.querySelector('.tag');
