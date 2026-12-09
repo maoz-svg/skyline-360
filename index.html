@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="he" dir="ltr" class="theme-skyline">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>SKYLINE 360</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0C0B0A">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="fade"></canvas>
+<div id="spots"></div>
+
+<div id="compass" class="ui"><canvas id="compassCv" width="520" height="56"></canvas></div>
+
+<div id="thumbs" class="ui">
+  <button class="tnav prev" data-tnav="-1" aria-label="הקודם"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <div class="strip" id="strip"></div>
+  <button class="tnav next" data-tnav="1" aria-label="הבא"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+</div>
+
+<div id="brand" class="ui">
+  <img src="ui/maoz-green.png" alt="MAOZ GROUP">
+</div>
+
+<div id="bar" class="ui">
+  <button data-act="spots" title="הצגה/הסתרה של נקודות" aria-label="נקודות"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0113 0C18.500 15.400 12 21 12 21z"/><circle cx="12" cy="10.500" r="2.300"/></svg></button>
+  <button data-act="home" title="חזרה למבט הפתיחה" aria-label="בית"><svg viewBox="0 0 24 24"><path d="M4 11.500L12 4l8 7.500"/><path d="M6.500 10v9.500h11V10"/></svg></button>
+  <button data-act="zoomout" title="הרחקה" aria-label="הרחקה"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="M20 20l-4.300-4.300M8.500 11h5"/></svg></button>
+  <button data-act="zoomin" title="קירוב" aria-label="קירוב"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="M20 20l-4.300-4.300M8.500 11h5M11 8.500v5"/></svg></button>
+  <button data-act="rotate" title="סיבוב אוטומטי" aria-label="סיבוב אוטומטי"><svg viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 11-2.400-5.500"/><path d="M19.500 4.500v4h-4"/></svg></button>
+  <button data-act="fs" title="מסך מלא" aria-label="מסך מלא"><svg viewBox="0 0 24 24"><path d="M4.500 9.500v-5h5M19.500 9.500v-5h-5M4.500 14.500v5h5M19.500 14.500v5h-5"/></svg></button>
+  <button data-act="hide" title="הסתרת הסרגלים" aria-label="הסתרת הסרגלים"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+</div>
+<button id="show" title="הצגת הסרגלים" aria-label="הצגת הסרגלים"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+
+<div id="box" hidden>
+  <button id="boxClose" aria-label="סגירה"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <img id="boxImg" alt="">
+</div>
+
+<div id="loading"><span></span></div>
+<script src="viewer.js"></script>
+</body>
+</html>
