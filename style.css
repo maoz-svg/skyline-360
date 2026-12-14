@@ -41,6 +41,15 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
   filter: drop-shadow(0 2px 5px rgba(0, 0, 0, .35)); }
 .spot.link .icon:hover { filter: drop-shadow(0 2px 9px rgba(0, 0, 0, .6)) brightness(1.08); }
 .spot.front { z-index: 5; }
+/* how far the point is from this view (viewer.js distText, owner 2026-12-14): a chip above the label / logo while the
+   pointer is on it. pointer-events none and placed clear of the hit target - it never moves what is being hovered */
+.spot .dist { position: absolute; left: 0; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+  opacity: 0; visibility: hidden; transition: opacity .12s, visibility .12s;
+  background: var(--panel); color: var(--ui-ink); border-radius: 8px; padding: 2px 9px 3px;
+  font-weight: 700; font-size: 14px; line-height: 1.3; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+.spot .tag .dist { left: 50%; bottom: calc(100% + 6px); }
+.spot .dist span { font-weight: 400; font-size: 11.5px; opacity: .82; margin-inline-start: 6px; }
+.spot.front .dist { opacity: 1; visibility: visible; }
 /* a pinned point (the project's logo) while its logo is outside the picture: a small copy at the edge of the screen,
    on the side the point lies, with an arrow towards it (viewer.js placeDock) */
 .dock { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; z-index: 4; }
@@ -111,6 +120,8 @@ html.preview #gl { cursor: default; }
   #thumbs { top: 30px; }
   #strip { gap: 6px; }
   .thumb { height: 30px; padding: 0 13px; font-size: 13px; }
+  .spot .dist { font-size: 12px; padding: 1px 7px 2px; }
+  .spot .dist span { font-size: 10.5px; margin-inline-start: 4px; }
   .spot .tag { font-size: 13px; padding: 1px 8px; }
   .dock .icon { left: -27px; top: -27px; width: 54px; height: 54px; }
   .dock .arrow::before { top: -44px; }
@@ -132,6 +143,35 @@ html.theme-skyline .thumb.on { background: rgba(228, 216, 195, .96); color: #4E3
 html.theme-skyline .spot .tag { border-color: rgba(78, 56, 21, .9); }
 html.theme-skyline .dock .arrow::before { border-bottom-color: #DAC6A4; }
 html.theme-skyline .spot.link .tag:hover { background: #FDF8F2; }
+html.theme-skyline .spot .dist { background: rgba(52, 37, 14, .94); color: #FDF8F2; border: 1px solid rgba(218, 198, 164, .6); }
+html.theme-skyline .spot .dist span { color: #DAC6A4; opacity: 1; }
 html.theme-skyline #bar button:hover { background: rgba(218, 198, 164, .2); }
 html.theme-skyline #bar button.on { background: rgba(218, 198, 164, .34); }
+/* "ADR ותפוסה" (viewer.js openAdr; owner 2026-12-14): SKYLINE's own pill at the end of the tool bar, before the
+   bar's hide arrow - opaque tobacco, ivory text, a sand rim, like the gallery pill */
+html #bar button.adr { width: auto; height: 36px; margin-inline-start: 6px; padding: 0 14px 0 11px; display: inline-flex; align-items: center; gap: 7px;
+  border-radius: 18px; white-space: nowrap; color: #FDF8F2; font-weight: 700; font-size: 14.5px; letter-spacing: .01em;
+  background: linear-gradient(180deg, #5c4320 0%, #4E3815 55%, #3e2c10 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px rgba(218, 198, 164, .62); }
+html #bar button.adr[dir=ltr] { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: 14px; letter-spacing: .12em; text-transform: uppercase; }
+html #bar button.adr:hover { background: #775A2D; }
+html #bar button.adr:focus-visible { outline: 2px solid #DAC6A4; outline-offset: 2px; }
+html #bar button.adr svg { width: 19px; height: 19px; stroke: #DAC6A4; stroke-width: 1.5; flex: none; }
+@media (max-width: 600px) { html #bar button.adr { padding: 0 10px; } html #bar button.adr span { display: none; } }
 html.theme-skyline #loading span { border-color: rgba(218, 198, 164, .3); border-top-color: #DAC6A4; }
+
+/* ---------- the project's photo gallery button (viewer.js galSetup, tour-<name>/extras.json; owner 2026-12-13) ----------
+   SKYLINE's own pill: OPAQUE tobacco (see-through glass over the sky reads as navy), ivory text, a sand rim; bottom right,
+   opposite the company logo. Only on the scenes extras.json names; shown by opacity. */
+#galBtn { position: fixed; right: max(22px, env(safe-area-inset-right)); bottom: max(26px, env(safe-area-inset-bottom)); z-index: 7; height: 46px; padding: 0 22px 0 18px;
+  display: inline-flex; align-items: center; gap: 10px; border-radius: 999px; white-space: nowrap; color: #FDF8F2;
+  background: linear-gradient(180deg, #5c4320 0%, #4E3815 55%, #3e2c10 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px rgba(218, 198, 164, .62), 0 14px 34px -14px rgba(0, 0, 0, .7);
+  font-weight: 700; font-size: 16px; letter-spacing: .01em; opacity: 0; visibility: hidden; transform: translateY(8px);
+  transition: opacity .45s cubic-bezier(.16, 1, .3, 1), transform .5s cubic-bezier(.16, 1, .3, 1), visibility 0s linear .5s; }
+#galBtn.on { opacity: 1; visibility: visible; transform: none; transition: opacity .45s cubic-bezier(.16, 1, .3, 1), transform .5s cubic-bezier(.16, 1, .3, 1), visibility 0s; }
+#galBtn[dir=ltr] { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: 15px; letter-spacing: .14em; text-transform: uppercase; }
+#galBtn:hover { background: #775A2D; }
+#galBtn:focus-visible { outline: 2px solid #DAC6A4; outline-offset: 3px; }
+#galBtn svg { width: 22px; height: 22px; stroke: #DAC6A4; stroke-width: 1.3; flex: none; }
+body.bare #galBtn.on { opacity: 0; pointer-events: none; }
+@media (max-width: 720px), (max-height: 520px) { #galBtn { height: 38px; padding: 0 14px 0 12px; font-size: 13px; right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); } #galBtn svg { width: 18px; height: 18px; } }
+@media (max-width: 600px) { #galBtn { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 58px); } }

@@ -1,0 +1,11 @@
+{
+ "what": "Hand-written additions to the SKYLINE tour that the converter (scripts/pano360-from-equirect.py) does not make; viewer.js reads this file, scripts/build-pano360.mjs copies it with the tour.",
+ "gallery": {
+  "what": "owner 2026-12-13: on the project's own view only, a button that opens the shared photo gallery with the site drone photographs. Paths are relative to the viewer's index.html: the gallery and the photographs are the model page's (assets/web/skyline-model/gallery, media/site) - one copy in the app. Where they are missing (the public skyline-360 site) the button simply does not appear.",
+  "scenes": ["sky-laskaridou"],
+  "component": "../skyline-model/gallery/sky-gallery.js",
+  "photos": "../skyline-model/media/site/photos.json",
+  "label": { "he": "תמונות הפרויקט בביצוע", "en": "Construction photos" },
+  "title": { "he": "תמונות הפרויקט בביצוע", "en": "Construction photos" }
+ }
+}

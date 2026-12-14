@@ -247,6 +247,32 @@ function dirOf(ath, atv) {
   const h = ath * DEG, v = atv * DEG;
   return [Math.cos(v) * Math.sin(h), -Math.sin(v), Math.cos(v) * Math.cos(h)];
 }
+// Distance from the view to a point's place (owner 2026-12-14: "hovering a point shows how far it is from where I am").
+// AIR distance - a straight line over the ground (great circle, haversine), not the way by road or on foot. From = the
+// view's lat / lon (the drone's GPS, from the photograph); to = tour.places[point id] (scripts/pano360-tours/<tour>.json
+// "places", each with its public source). No place, or a view with no position = no distance.
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371008.8, p1 = lat1 * DEG, p2 = lat2 * DEG, dp = (lat2 - lat1) * DEG, dl = (lon2 - lon1) * DEG;
+  const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+function distanceTo(hs) {
+  const pl = tour.places && tour.places[hs.place || hs.id], d = scene.def;
+  if (!pl || !isFinite(pl.lat) || !isFinite(pl.lon) || !d.lat || !d.lon || PREVIEW) return null;
+  return haversine(d.lat, d.lon, pl.lat, pl.lon);
+}
+// up to 1,000 m: metres to the nearest 10; above: km with one decimal. The page's language (?lang=, else the framing
+// page's <html lang>, read at every hover so a live switch follows), Hebrew by default.
+function distText(el, m) {
+  const he = galLang() === 'he', r = Math.round(m / 10) * 10;
+  const val = m < 10 ? (he ? 'פחות מ־10 מ׳' : 'under 10 m')
+    : r < 1000 ? r + (he ? ' מ׳' : ' m')
+    : (m / 1000).toFixed(1) + (he ? ' ק״מ' : ' km');
+  el.dir = he ? 'rtl' : 'ltr';
+  // the figure only, no "straight line" note (the owner, 2026-12-14)
+  el.innerHTML = '<b></b>';
+  el.firstChild.textContent = val;
+}
 function buildSpots() {
   spotsEl.textContent = '';
   spots = [];
@@ -274,7 +300,19 @@ function buildSpots() {
     else if (text) el.querySelector('.icon').title = text;
     const hit = el.querySelector('.tag, .icon');
     hit.dataset.spot = hs.id;
-    hit.addEventListener('pointerenter', () => el.classList.add('front'));
+    // how far it is (owner 2026-12-14): a small chip ABOVE the label / logo, shown while the pointer is on it. It is a
+    // pointer-events:none sibling of the hit target that never overlaps it and never moves or resizes it, so showing it
+    // cannot pull the label out from under the pointer (hover-must-not-ride-a-moving-element).
+    const metres = distanceTo(hs);
+    let distEl = null;
+    if (metres !== null) {
+      distEl = document.createElement('div');
+      distEl.className = 'dist';
+      distEl.setAttribute('aria-hidden', 'true');
+      if (tag) tag.appendChild(distEl);           // inside the tag, absolutely placed above it: the tag keeps its size
+      else { distEl.style.bottom = (line + Math.round(hs.iconSize * k) + 6) + 'px'; el.appendChild(distEl); }
+    }
+    hit.addEventListener('pointerenter', () => { if (distEl) distText(distEl, metres); el.classList.add('front'); });
     hit.addEventListener('pointerleave', () => el.classList.remove('front'));
     spotsEl.appendChild(el);
     // a pinned point (the project's own logo) is never lost: while its logo is outside the picture a small copy waits at
@@ -413,6 +451,7 @@ function goScene(id, opts) {
     vel.h = vel.v = 0; aim = null;
     buildSpots();
     markThumb();
+    galSync();
     if (!EMBED) { try { history.replaceState(null, '', '#' + def.id); } catch (e) { /* file:// */ } }
     dirty = true;
     if (prev) {
@@ -514,7 +553,7 @@ document.addEventListener('pointermove', onMove);
 document.addEventListener('pointerup', onUp);
 document.addEventListener('pointercancel', onUp);
 document.addEventListener('wheel', (e) => {
-  if (!box.hidden || e.target.closest('#strip')) return;
+  if (!box.hidden || galOpen() || e.target.closest('#strip')) return;
   e.preventDefault();
   fovTarget = clamp(fovTarget * Math.exp(clamp(e.deltaY, -240, 240) * 0.0014), fovMin(), fovMax());
   lastTouch = performance.now(); dirty = true;
@@ -546,6 +585,7 @@ $('#bar').addEventListener('click', (e) => {
   else if (act === 'rotate') { autorotate = !autorotate; b.classList.toggle('on', autorotate); lastTouch = 0; }
   else if (act === 'fs') { if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); }
   else if (act === 'hide') document.body.classList.add('bare');
+  else if (act === 'adr') openAdr();
   dirty = true;
 });
 $('#show').addEventListener('click', () => document.body.classList.remove('bare'));
@@ -555,6 +595,94 @@ window.addEventListener('resize', resize);
 if (window.ResizeObserver) new ResizeObserver(resize).observe(cv);   // a frame that was laid out while hidden gets its size here
 cv.addEventListener('webglcontextlost', (e) => e.preventDefault());
 cv.addEventListener('webglcontextrestored', () => { if (initGL() && scene) { scene.tiles.clear(); uploadQueue.length = 0; dirty = true; } });
+
+/* ------------------------------------------------------------------ the project's photo gallery */
+// (owner 2026-12-13) a tour may carry hand-written extras (tour-<name>/extras.json). gallery: ONLY while one of its scenes
+// is shown (SKYLINE: the Laskaridou view, the project's own), a button "תמונות הפרויקט בביצוע" opens the shared SKYLINE
+// gallery (the model page's gallery/sky-gallery.js + media/site/photos.json, paths in the file) full screen: close, arrows,
+// keys, swipe, counter. Language: ?lang=, else the page that frames this one (harbour.html's <html lang>, followed live),
+// else Hebrew. Missing files (the public stand-alone site) = no button.
+let GAL = null, galBtn = null;
+const galOpen = () => !!(window.SkyGallery && window.SkyGallery.isOpen);
+function galLang() {
+  const q = QP.get('lang');
+  if (q === 'en' || q === 'he') return q;
+  try { if (window.parent !== window && window.parent.document.documentElement.lang === 'en') return 'en'; } catch (e) { /* another origin */ }
+  return 'he';
+}
+function galText() {
+  if (!galBtn) return;
+  const l = galLang(), t = (GAL.label && (GAL.label[l] || GAL.label.he)) || '';
+  galBtn.querySelector('span').textContent = t; galBtn.setAttribute('aria-label', t);
+  galBtn.dir = l === 'he' ? 'rtl' : 'ltr';
+  if (window.SkyGallery) window.SkyGallery.setLang(l);
+}
+function galSync() {
+  if (!galBtn || !scene) return;
+  const on = (GAL.scenes || []).includes(scene.def.id);
+  galBtn.classList.toggle('on', on);
+  galBtn.tabIndex = on ? 0 : -1;
+  galBtn.setAttribute('aria-hidden', on ? 'false' : 'true');
+}
+function galSetup(x) {
+  if (PREVIEW || !x || !x.gallery || !x.gallery.component || !x.gallery.photos) return;
+  GAL = x.gallery;
+  const s = document.createElement('script');
+  s.src = GAL.component;
+  s.onload = () => {
+    if (!window.SkyGallery) return;
+    window.SkyGallery.preload(GAL.photos).then((ok) => {
+      if (!ok) return;
+      galBtn = document.createElement('button');
+      galBtn.id = 'galBtn'; galBtn.type = 'button'; galBtn.className = 'ui';
+      galBtn.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.6" y="5.2" width="12.4" height="10" rx="1.4"/><path d="M5.4 3h10.6a1.4 1.4 0 0 1 1.4 1.4v8.4"/><path d="M3.4 13.4l3.4-3.3 2.6 2.4 2-1.8 3.2 2.9"/><circle cx="11.6" cy="8.2" r="1.1"/></svg><span></span>';
+      galBtn.addEventListener('click', () => {
+        autorotate = false; aim = null; vel.h = vel.v = 0;
+        const b = document.querySelector('#bar [data-act="rotate"]'); if (b) b.classList.remove('on');
+        window.SkyGallery.open({ src: GAL.photos, lang: galLang(), title: GAL.title, onClose: () => { dirty = true; } });
+      });
+      document.body.appendChild(galBtn);
+      galText(); galSync();
+      try {
+        if (window.parent !== window) new MutationObserver(galText).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+      } catch (e) { /* another origin: ?lang= only */ }
+    });
+  };
+  document.head.appendChild(s);
+}
+
+/* ------------------------------------------------------------------ ADR & occupancy (SKYLINE) */
+// (owner 2026-12-14) "ADR ותפוסה" on SKYLINE's map: AirDNA's comp-set the company built for Kallithea. Only on the
+// SKYLINE tour, only in the full viewer framed by the app's Kallithea page (?embed=1) - never on THE HARBOUR's tour, the
+// small preview tile or the public stand-alone site. In the app (this page is served from maoz-asset://) the app's own
+// shell opens it in its in-app browser, where each PC signs in once (src/app/browser.ts, electron/browser.cjs); the
+// message carries no address. Anywhere else (the web edition) the click opens AirDNA in a new tab.
+const AIRDNA = 'https://app.airdna.co/data/comp-sets/1729033';
+const ADR_LABEL = { he: 'ADR ותפוסה', en: 'ADR & occupancy' };
+let adrBtn = null;
+function adrText() {
+  if (!adrBtn) return;
+  const l = galLang();
+  adrBtn.querySelector('span').textContent = ADR_LABEL[l];
+  adrBtn.title = ADR_LABEL[l]; adrBtn.setAttribute('aria-label', ADR_LABEL[l]);
+  adrBtn.dir = l === 'he' ? 'rtl' : 'ltr';
+}
+function openAdr() {
+  autorotate = false;
+  const r = document.querySelector('#bar [data-act="rotate"]'); if (r) r.classList.remove('on');
+  if (location.protocol === 'maoz-asset:') { try { window.top.postMessage({ type: 'maoz-open-airdna' }, '*'); } catch (e) { /* no shell */ } }
+  else window.open(AIRDNA, '_blank', 'noopener');
+}
+if (TOUR === 'skyline' && EMBED === '1' && window.parent !== window) {
+  adrBtn = document.createElement('button');
+  adrBtn.type = 'button'; adrBtn.className = 'adr'; adrBtn.dataset.act = 'adr';
+  adrBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M7 16.5v-4.5M12 16.5V8M17 16.5v-6.5"/><path d="M6.5 8.5l4-3 3 2 4.5-3.5"/></svg><span></span>';
+  $('#bar').insertBefore(adrBtn, $('#bar [data-act="hide"]'));
+  adrText();
+  try {
+    new MutationObserver(adrText).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  } catch (e) { /* another origin: ?lang= only */ }
+}
 
 /* ------------------------------------------------------------------ loop */
 let lastT = performance.now();
@@ -575,7 +703,7 @@ function frame(now) {
   }
   if (Math.abs(fovTarget - view.fov) > 0.01) { view.fov += (fovTarget - view.fov) * (1 - Math.pow(0.78, dt / 16.7)); dirty = true; }
   if (autorotate && !drag && box.hidden && now - lastTouch > 1000) { view.h += 5 * dt / 1000; dirty = true; }
-  if (!dirty) return;
+  if (!dirty || galOpen()) return;
   dirty = false;
   if (view.h > 180 || view.h < -180) view.h = ((view.h + 180) % 360 + 360) % 360 - 180;
   render();
@@ -584,7 +712,7 @@ function frame(now) {
 }
 
 /* ------------------------------------------------------------------ start */
-window.pano = { view, go: goScene, get scene() { return scene && scene.def.id; }, stats: () => ({ tiles: scene ? [...scene.tiles.values()].filter((t) => t.state === 2).length : 0, loads: activeLoads, level: scene ? wantedLevel() : -1 }) };
+window.pano = { view, go: goScene, get scene() { return scene && scene.def.id; }, distance: (id) => { const hs = scene && scene.def.hotspots.find((h) => h.id === id); return hs ? distanceTo(hs) : null; }, get gallery() { return galBtn ? galBtn.classList.contains('on') : null; }, stats: () => ({ tiles: scene ? [...scene.tiles.values()].filter((t) => t.state === 2).length : 0, loads: activeLoads, level: scene ? wantedLevel() : -1 }) };
 if (initGL()) {
   fetch(BASE + 'tour.json').then((r) => r.json()).then((t) => {
     tour = t;
@@ -595,6 +723,7 @@ if (initGL()) {
     const want = location.hash.slice(1);
     goScene(tour.scenes.some((s) => s.id === want) ? want : tour.scenes[0].id);
     requestAnimationFrame(frame);
+    if (TOUR) fetch(BASE + 'extras.json').then((r) => (r.ok ? r.json() : null)).then(galSetup).catch(() => {});
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { dirty = true; });
   });
 }
