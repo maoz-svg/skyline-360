@@ -281,17 +281,17 @@ function buildSpots() {
   spots = [];
   const k = (W < 720 || H < 520) ? 0.72 : 1;
   for (const hs of scene.def.hotspots) {
-    if (hs.layer ? !layersOn.has(hs.layer) : layersOn.size && !hs.icon) continue;     // a closed layer; an open one has the picture to itself, with the logos
+    if (hs.layer ? !shown(hs.layer) : solo() && !hs.icon) continue;     // a closed layer; an open one with a button has the picture to itself, with the logos
     const far = hs.tour !== undefined;                     // a point that leads into another tour of this viewer
     const target = !far && hs.goto && tour.scenes.find((s) => s.id === hs.goto);
     // a point that leads to a panorama carries that panorama's name, unless the tour file gives it its own (label)
     const text = hs.label || (target ? target.title : hs.text);
     if (!text && !hs.icon) continue;
     const el = document.createElement('div');
-    el.className = 'spot' + (hs.goto || hs.image || far ? ' link' : '') + (hs.layer ? ' lay' : '') + (hs.icon && !hs.layer && !(layersOn.size && hs.layerLine) ? ' logo' : '');     // a raised logo's own stem passes behind the labels
-    const line = Math.round(((layersOn.size && hs.layerLine) || hs.line) * k);
+    el.className = 'spot' + (hs.goto || hs.image || far ? ' link' : '') + (hs.layer ? ' lay' : '') + (hs.icon && !hs.layer && !(solo() && hs.layerLine) ? ' logo' : '');     // a raised logo's own stem passes behind the labels
+    const line = Math.round(((solo() && hs.layerLine) || hs.line) * k);
     // shift: the label / logo sits to the side of its point; a logo's stem leans over to it
-    const side = Math.round(((layersOn.size && hs.layerShift) || hs.shift || 0) * k), lean = hs.icon && side;
+    const side = Math.round(((solo() && hs.layerShift) || hs.shift || 0) * k), lean = hs.icon && side;
     let inner = '<div class="stem" style="height:' + (lean ? Math.hypot(side, line + hs.iconSize * k / 2).toFixed(1) + 'px;transform-origin:50% 100%;transform:rotate(' + Math.atan2(side, line + hs.iconSize * k / 2).toFixed(4) + 'rad)' : line + 'px') + '"></div><div class="dot"></div>';
     if (hs.icon) {
       const s = Math.round(hs.iconSize * k);
@@ -458,7 +458,7 @@ function goScene(id, opts) {
     previewFit();
     vel.h = vel.v = 0; aim = null;
     buildSpots();
-    if (layersOn.size) aimLayer();
+    if ((tour.layers || []).some((d) => shown(d.id))) aimLayer();
     markThumb();
     galSync();
     if (!EMBED) { try { history.replaceState(null, '', '#' + def.id); } catch (e) { /* file:// */ } }
@@ -486,6 +486,10 @@ function buildThumbs() {
    a point belongs to one by its "layer". Opening one turns the view to its points: they may lie behind the camera. */
 const layersOn = new Set();
 let layerBtns = [];
+// a layer with a button of its own (the hotels) is open: it alone has the picture to itself
+const solo = () => (tour.layers || []).some((d) => d.label && layersOn.has(d.id));
+// one without a button (the supermarket) stands among the ordinary labels only in the view it opens with; elsewhere it would cover them
+const shown = (id) => { const d = tour.layers.find((x) => x.id === id); return layersOn.has(id) && (d.label || solo() || d.openWith === scene.def.id); };
 function aimLayer() {
   const a = scene.def.hotspots.filter((h) => h.layer && !h.aside && layersOn.has(h.layer)).map((h) => h.ath);
   if (!a.length) return;
@@ -495,7 +499,7 @@ function aimLayer() {
   vel.h = vel.v = 0;
   // level, or a little up when the window is too low for the highest label (the menu ends about 92 px from the top)
   const k = (W < 720 || H < 520) ? 0.72 : 1;
-  const top = Math.max(...scene.def.hotspots.filter((x) => (layersOn.has(x.layer) && !x.aside) || x.layerLine).map((x) => (x.layerLine ? x.layerLine + x.iconSize : x.line + (x.iconSize || 27)) * k));
+  const top = Math.max(...scene.def.hotspots.filter((x) => (layersOn.has(x.layer) && !x.aside) || (solo() && x.layerLine)).map((x) => (solo() && x.layerLine ? x.layerLine + x.iconSize : x.line + (x.iconSize || 27)) * k));
   const ppd = DEG * H / (2 * Math.tan(fovTarget * DEG / 2));
   aim = { h: a[0] + (Math.min(...d) + Math.max(...d)) / 2, v: clamp((H / 2 - 92 - top) / ppd, -24, 0) };
 }
@@ -511,9 +515,10 @@ function showLayers(on) {
   if (on) aimLayer(); else aim = null;
   dirty = true;
 }
-// (owner 2026-12-23) "the hotels open by themselves when the project's button is pressed": a layer names the view it opens
-// with (openWith). Pressing the project's logo, or that view's button in the menu, opens it; the map's own opening does
-// not. True = something was opened here and now (the view is already turning to it).
+// A layer may name the view it opens with (openWith). Pressing the project's logo, or that view's button in the menu,
+// opens it; the map's own opening does not. (owner 2026-12-23, later the same day: the hotels and guest apartments come up
+// ONLY when their own button is pressed, "in no other case" - so only the supermarket opens with the project, among the
+// ordinary labels.) True = the view is already on its way to what was opened.
 function pressView(id) {
   const fresh = switching ? [] : (tour.layers || []).filter((def) => def.openWith === id && !layersOn.has(def.id));
   for (const def of fresh) setLayer(def.id, true);
