@@ -263,7 +263,7 @@ function distanceTo(hs) {
 }
 // up to 1,000 m: metres to the nearest 10; above: km with one decimal. The page's language (?lang=, else the framing
 // page's <html lang>, read at every hover so a live switch follows), Hebrew by default.
-function distText(el, m) {
+function distText(el, m, name) {
   const he = galLang() === 'he', r = Math.round(m / 10) * 10;
   const val = m < 10 ? (he ? 'פחות מ־10 מ׳' : 'under 10 m')
     : r < 1000 ? r + (he ? ' מ׳' : ' m')
@@ -272,32 +272,40 @@ function distText(el, m) {
   // the figure only, no "straight line" note (the owner, 2026-12-14)
   el.innerHTML = '<b></b>';
   el.firstChild.textContent = val;
+  if (name) {                                    // a round logo shows no name of its own: the name first, then how far it is
+    const n = document.createElement('div'); n.className = 'nm'; n.dir = 'ltr'; n.textContent = name; el.prepend(n);
+  }
 }
 function buildSpots() {
   spotsEl.textContent = '';
   spots = [];
   const k = (W < 720 || H < 520) ? 0.72 : 1;
   for (const hs of scene.def.hotspots) {
+    if (hs.layer ? !layersOn.has(hs.layer) : layersOn.size && !hs.icon) continue;     // a closed layer; an open one has the picture to itself, with the logos
     const far = hs.tour !== undefined;                     // a point that leads into another tour of this viewer
     const target = !far && hs.goto && tour.scenes.find((s) => s.id === hs.goto);
     // a point that leads to a panorama carries that panorama's name, unless the tour file gives it its own (label)
     const text = hs.label || (target ? target.title : hs.text);
     if (!text && !hs.icon) continue;
     const el = document.createElement('div');
-    el.className = 'spot' + (hs.goto || hs.image || far ? ' link' : '');
-    const line = Math.round(hs.line * k);
-    let inner = '<div class="stem" style="height:' + line + 'px"></div><div class="dot"></div>';
+    el.className = 'spot' + (hs.goto || hs.image || far ? ' link' : '') + (hs.layer ? ' lay' : '') + (hs.icon && !hs.layer && !(layersOn.size && hs.layerLine) ? ' logo' : '');     // a raised logo's own stem passes behind the labels
+    const line = Math.round(((layersOn.size && hs.layerLine) || hs.line) * k);
+    // shift: the label / logo sits to the side of its point; a logo's stem leans over to it
+    const side = Math.round(((layersOn.size && hs.layerShift) || hs.shift || 0) * k), lean = hs.icon && side;
+    let inner = '<div class="stem" style="height:' + (lean ? Math.hypot(side, line + hs.iconSize * k / 2).toFixed(1) + 'px;transform-origin:50% 100%;transform:rotate(' + Math.atan2(side, line + hs.iconSize * k / 2).toFixed(4) + 'rad)' : line + 'px') + '"></div><div class="dot"></div>';
     if (hs.icon) {
       const s = Math.round(hs.iconSize * k);
-      inner += '<img class="icon" draggable="false" alt="" src="' + BASE + hs.icon + '" style="bottom:' + line + 'px;width:' + s + 'px;height:' + s + 'px">';
+      inner += '<img class="icon" draggable="false" alt="" src="' + BASE + hs.icon + '" style="bottom:' + line + 'px;left:' + side + 'px;width:' + s + 'px;height:' + s + 'px">';
     } else {
       // shift: the label sits to the side of its stem (scripts/pano360-layout.py), so that two can share a row
       inner += '<div class="tag" style="bottom:' + line + 'px' + (hs.shift ? ';left:' + Math.round(hs.shift * k) + 'px' : '') + '"></div>';
     }
     el.innerHTML = inner;
     const tag = el.querySelector('.tag');
-    if (tag) { tag.textContent = text; if (HEB.test(text)) tag.dir = 'rtl'; }
-    else if (text) el.querySelector('.icon').title = text;
+    if (tag) {
+      tag.textContent = text; if (HEB.test(text)) tag.dir = 'rtl';
+    }
+    else if (text && !hs.layer) el.querySelector('.icon').title = text;
     const hit = el.querySelector('.tag, .icon');
     hit.dataset.spot = hs.id;
     // how far it is (owner 2026-12-14): a small chip ABOVE the label / logo, shown while the pointer is on it. It is a
@@ -310,9 +318,9 @@ function buildSpots() {
       distEl.className = 'dist';
       distEl.setAttribute('aria-hidden', 'true');
       if (tag) tag.appendChild(distEl);           // inside the tag, absolutely placed above it: the tag keeps its size
-      else { distEl.style.bottom = (line + Math.round(hs.iconSize * k) + 6) + 'px'; el.appendChild(distEl); }
+      else { distEl.style.bottom = (line + Math.round(hs.iconSize * k) + 6) + 'px'; distEl.style.left = side + 'px'; el.appendChild(distEl); }
     }
-    hit.addEventListener('pointerenter', () => { if (distEl) distText(distEl, metres); el.classList.add('front'); });
+    hit.addEventListener('pointerenter', () => { if (distEl) distText(distEl, metres, hs.icon && hs.layer ? text : ''); el.classList.add('front'); });
     hit.addEventListener('pointerleave', () => el.classList.remove('front'));
     spotsEl.appendChild(el);
     // a pinned point (the project's own logo) is never lost: while its logo is outside the picture a small copy waits at
@@ -373,9 +381,9 @@ function spotAction(id) {
   const hs = scene.def.hotspots.find((h) => h.id === id);
   if (!hs) return;
   if (hs.tour !== undefined) openTour(hs);
-  else if (hs.goto) goScene(hs.goto);
+  else if (hs.goto) { if (hs.pin) pressView(hs.goto); else goScene(hs.goto); }
   else if (hs.image) openBox(BASE + hs.image);
-  else if (hs.pin) aim = { h: hs.ath, v: clamp(hs.atv - 18, -90, 90) };   // already in its own photograph: turn to it
+  else if (hs.pin && !pressView(scene.def.id)) aim = { h: hs.ath, v: clamp(hs.atv - 18, -90, 90) };   // already in its own photograph: turn to it
 }
 
 /* ------------------------------------------------------------------ from one tour to another */
@@ -450,6 +458,7 @@ function goScene(id, opts) {
     previewFit();
     vel.h = vel.v = 0; aim = null;
     buildSpots();
+    if (layersOn.size) aimLayer();
     markThumb();
     galSync();
     if (!EMBED) { try { history.replaceState(null, '', '#' + def.id); } catch (e) { /* file:// */ } }
@@ -468,9 +477,74 @@ function buildThumbs() {
     const b = document.createElement('button');
     b.className = 'thumb'; b.dataset.scene = s.id;
     b.textContent = s.title;
-    b.addEventListener('click', () => goScene(s.id));
+    b.addEventListener('click', () => pressView(s.id));
     strip.appendChild(b);
   }
+}
+/* layers: groups of points that are closed until their button in the top menu is pressed (owner 2026-12-23: the hotels
+   around SKYLINE, "a click brings up all the hotels, not open by default"). tour.layers = [{ id, label: { he, en } }],
+   a point belongs to one by its "layer". Opening one turns the view to its points: they may lie behind the camera. */
+const layersOn = new Set();
+let layerBtns = [];
+function aimLayer() {
+  const a = scene.def.hotspots.filter((h) => h.layer && !h.aside && layersOn.has(h.layer)).map((h) => h.ath);
+  if (!a.length) return;
+  const d = a.map((x) => ((x - a[0] + 540) % 360) - 180);     // on the short way round from the first one
+  autorotate = false;
+  const r = $('#bar [data-act="rotate"]'); if (r) r.classList.remove('on');
+  vel.h = vel.v = 0;
+  // level, or a little up when the window is too low for the highest label (the menu ends about 92 px from the top)
+  const k = (W < 720 || H < 520) ? 0.72 : 1;
+  const top = Math.max(...scene.def.hotspots.filter((x) => (layersOn.has(x.layer) && !x.aside) || x.layerLine).map((x) => (x.layerLine ? x.layerLine + x.iconSize : x.line + (x.iconSize || 27)) * k));
+  const ppd = DEG * H / (2 * Math.tan(fovTarget * DEG / 2));
+  aim = { h: a[0] + (Math.min(...d) + Math.max(...d)) / 2, v: clamp((H / 2 - 92 - top) / ppd, -24, 0) };
+}
+function setLayer(id, on) {
+  if (on) layersOn.add(id); else layersOn.delete(id);
+  for (const { b, def } of layerBtns) if (def.id === id) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+  if (!on) for (const d of tour.layers) if (d.with === id) layersOn.delete(d.id);          // what came with it goes with it
+  if (on && spotsEl.classList.contains('off')) $('#bar [data-act="spots"]').click();   // all points were hidden
+}
+function showLayers(on) {
+  if (!scene) return;
+  buildSpots();
+  if (on) aimLayer(); else aim = null;
+  dirty = true;
+}
+// (owner 2026-12-23) "the hotels open by themselves when the project's button is pressed": a layer names the view it opens
+// with (openWith). Pressing the project's logo, or that view's button in the menu, opens it; the map's own opening does
+// not. True = something was opened here and now (the view is already turning to it).
+function pressView(id) {
+  const fresh = switching ? [] : (tour.layers || []).filter((def) => def.openWith === id && !layersOn.has(def.id));
+  for (const def of fresh) setLayer(def.id, true);
+  if (scene && scene.def.id !== id) { goScene(id); return true; }
+  if (fresh.length) showLayers(true);
+  return fresh.length > 0;
+}
+function layerText() {
+  const l = galLang();
+  for (const { b, def } of layerBtns) {
+    b.querySelector('span').textContent = def.label[l] || def.label.he;
+    b.dir = l === 'he' ? 'rtl' : 'ltr';
+  }
+  resize();
+}
+function buildLayers() {
+  if (PREVIEW || !tour.layers) return;
+  for (const def of tour.layers) {
+    if (!def.label) continue;                       // opens with a view, has no button of its own
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'thumb layer'; b.dataset.layer = def.id;
+    b.setAttribute('aria-pressed', 'false');
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 18.5V6M3.5 15.500h17v3M20.500 15.500v-2.300a3 3 0 00-3-3H10.500v5.300"/><circle cx="7" cy="11.800" r="1.700"/></svg><span></span>';
+    b.addEventListener('click', () => { const on = !layersOn.has(def.id); setLayer(def.id, on); showLayers(on); });
+    strip.appendChild(b);
+    layerBtns.push({ b, def });
+  }
+  layerText();
+  try {
+    if (window.parent !== window) new MutationObserver(layerText).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  } catch (e) { /* another origin: ?lang= only */ }
 }
 function markThumb() {
   for (const b of strip.children) {
@@ -600,7 +674,7 @@ cv.addEventListener('webglcontextrestored', () => { if (initGL() && scene) { sce
 // (owner 2026-12-13) a tour may carry hand-written extras (tour-<name>/extras.json). gallery: ONLY while one of its scenes
 // is shown (SKYLINE: the Laskaridou view, the project's own), a button "תמונות הפרויקט בביצוע" opens the shared SKYLINE
 // gallery (the model page's gallery/sky-gallery.js + media/site/photos.json, paths in the file) full screen: close, arrows,
-// keys, swipe, counter. Language: ?lang=, else the page that frames this one (harbour.html's <html lang>, followed live),
+// keys, swipe (clean: no title, counter or strip - owner 2026-12-15). Language: ?lang=, else the page that frames this one (harbour.html's <html lang>, followed live),
 // else Hebrew. Missing files (the public stand-alone site) = no button.
 let GAL = null, galBtn = null;
 const galOpen = () => !!(window.SkyGallery && window.SkyGallery.isOpen);
@@ -639,7 +713,8 @@ function galSetup(x) {
       galBtn.addEventListener('click', () => {
         autorotate = false; aim = null; vel.h = vel.v = 0;
         const b = document.querySelector('#bar [data-act="rotate"]'); if (b) b.classList.remove('on');
-        window.SkyGallery.open({ src: GAL.photos, lang: galLang(), title: GAL.title, onClose: () => { dirty = true; } });
+        document.body.classList.add('gal-open');   // the map stays behind the gallery, its labels and buttons hide
+        window.SkyGallery.open({ src: GAL.photos, lang: galLang(), title: GAL.title, clean: true, onClose: () => { document.body.classList.remove('gal-open'); dirty = true; } });
       });
       document.body.appendChild(galBtn);
       galText(); galSync();
@@ -718,6 +793,7 @@ if (initGL()) {
     tour = t;
     document.title = t.title + ' 360';
     buildThumbs();
+    buildLayers();
     buildBack();
     resize();
     const want = location.hash.slice(1);

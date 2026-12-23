@@ -175,3 +175,29 @@ html.theme-skyline #loading span { border-color: rgba(218, 198, 164, .3); border
 body.bare #galBtn.on { opacity: 0; pointer-events: none; }
 @media (max-width: 720px), (max-height: 520px) { #galBtn { height: 38px; padding: 0 14px 0 12px; font-size: 13px; right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); } #galBtn svg { width: 18px; height: 18px; } }
 @media (max-width: 600px) { #galBtn { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 58px); } }
+
+/* the gallery open over the map (owner 2026-12-15): only the picture of the map stays behind it - labels, bars, logo and buttons hide */
+body.gal-open > :not(#gl):not(#fade):not(.skg) { visibility: hidden; }
+
+/* SKYLINE / Kallithea map (owner 2026-12-18): the company logo with no background, as prominent as possible -
+   ivory logo (tagline in sand) straight on the picture, a soft ink shadow under it so it reads on sky and on roofs */
+html.theme-skyline #brand { background: none; box-shadow: none; border-radius: 0; width: 168px; height: auto; }   /* (owner 2026-12-20: "the company logo in the tour and the Kallithea 3D map smaller" - was 248) */
+html.theme-skyline #brand img { content: url(ui/maoz-ivory.png); width: 100%; margin-top: 0;
+  filter: drop-shadow(0 0 1px rgba(12, 11, 10, .95)) drop-shadow(0 0 2px rgba(12, 11, 10, .9)) drop-shadow(0 2px 8px rgba(12, 11, 10, .75)) drop-shadow(0 0 26px rgba(12, 11, 10, .6)); }
+@media (max-width: 720px), (max-height: 520px) { html.theme-skyline #brand { width: 118px; height: auto; } }
+/* a soft, edgeless shade under the logo (no shape, no border) so the ivory letters stay readable on white roofs */
+html.theme-skyline #brand { overflow: visible; }
+html.theme-skyline #brand::before { content: ""; position: absolute; left: -34%; right: -34%; top: -55%; bottom: -55%; z-index: -1;
+  background: radial-gradient(closest-side, rgba(12, 11, 10, .8), rgba(12, 11, 10, .6) 50%, rgba(12, 11, 10, 0) 100%); pointer-events: none; }
+
+/* layers in the top menu (owner 2026-12-23: the hotels) - set apart from the views by a gap and a small picture; their
+   labels are dark, the everyday points stay light */
+.thumb.layer { display: inline-flex; align-items: center; gap: 8px; margin-left: 12px; }
+.thumb.layer svg { width: 19px; height: 19px; flex: none; }
+.thumb:focus-visible { outline: 2px solid var(--glass-edge); outline-offset: 2px; }
+.spot.logo { z-index: 1; }   /* no stem crosses a project's logo */
+.spot.lay .tag, .spot.lay .icon { animation: layIn .3s ease both; }
+.spot .dist .nm { font-size: 16px; line-height: 1.35; }
+@keyframes layIn { from { opacity: 0; } }
+html.theme-skyline .spot.lay .tag { background: rgba(78, 56, 21, .95); color: #FDF8F2; border-color: rgba(218, 198, 164, .75); }
+@media (prefers-reduced-motion: reduce) { .spot.lay .tag, .spot.lay .icon { animation: none; } }
